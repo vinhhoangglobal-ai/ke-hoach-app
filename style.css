@@ -14,6 +14,7 @@
   --b-tam: #8a5a00;   --b-tam-bg: #fff1d6;
   --b-dung: #5d6a65;  --b-dung-bg: #eceeed;
   --b-xong: #1d5ea8;  --b-xong-bg: #e2edf9;
+  --b-yt: #6b3fa0;    --b-yt-bg: #efe7f8;
   --radius: 12px;
   color-scheme: light;
 }
@@ -34,6 +35,7 @@
     --b-tam: #f2c46b;  --b-tam-bg: #352a12;
     --b-dung: #a3aeaa; --b-dung-bg: #262c2a;
     --b-xong: #8ab8f0; --b-xong-bg: #1a2a3d;
+    --b-yt: #c9a8f0;   --b-yt-bg: #2d2340;
     color-scheme: dark;
   }
 }
@@ -99,6 +101,7 @@ a.card-in:hover, a.card-in:focus-visible { background: var(--accent-soft); borde
 .badge.tam { background: var(--b-tam-bg); color: var(--b-tam); }
 .badge.dung { background: var(--b-dung-bg); color: var(--b-dung); }
 .badge.xong { background: var(--b-xong-bg); color: var(--b-xong); }
+.badge.yt { background: var(--b-yt-bg); color: var(--b-yt); }
 
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin: 12px 0; }
 .panel > h2:first-child { margin-top: 0; }

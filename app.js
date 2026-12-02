@@ -5,8 +5,9 @@ const $app = document.getElementById('app');
 const $cheDo = document.getElementById('che-do');
 const $toast = document.getElementById('toast');
 
-const TRANG_THAI = ['đang mở', 'tạm dừng', 'đã dừng', 'hoàn thành'];
-const LOP_TT = { 'đang mở': 'mo', 'tạm dừng': 'tam', 'đã dừng': 'dung', 'hoàn thành': 'xong' };
+const TRANG_THAI = ['đang mở', 'ý tưởng', 'tạm dừng', 'đã dừng', 'hoàn thành'];
+const LOP_TT = { 'đang mở': 'mo', 'ý tưởng': 'yt', 'tạm dừng': 'tam', 'đã dừng': 'dung', 'hoàn thành': 'xong' };
+const Y_TUONG = 'ý tưởng';
 const FILE_DM = 'du_lieu/danh_muc_du_an.csv';
 const FILE_CS = 'du_lieu/cong_suat.md';
 const HO_SO = [
@@ -78,6 +79,7 @@ async function taiDuLieu(s = store) {
   if (!dm) throw new Error(`Không thấy ${FILE_DM} trong kho. Kiểm tên repo và nhánh.`);
   const p = parseCSV(dm.text);
   if (!p.header.includes('ma_du_an')) throw new Error(`${FILE_DM} thiếu cột ma_du_an`);
+  if (!p.header.includes('mo_ta')) p.header.push('mo_ta'); // cột mô tả cho ý tưởng; ghi ra khi lưu lần tới
   st.dm = { header: p.header, rows: p.rows, sha: dm.sha };
   st.cs = cs ? { text: cs.text, sha: cs.sha, value: docCongSuat(cs.text) } : { text: null, sha: null, value: null };
 }
@@ -113,6 +115,53 @@ window.addEventListener('hashchange', route);
 
 const linkDuAn = (ma) => `#/du-an/${encodeURIComponent(ma)}`;
 
+// ---------- ý tưởng ----------
+const chuanTen = (s) => String(s ?? '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+
+function taoMa(ten, daCo) {
+  const goc = ten.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40).replace(/_+$/, '') || 'y_tuong';
+  let ma = goc;
+  for (let k = 2; daCo.has(ma); k++) ma = `${goc}_${k}`;
+  daCo.add(ma);
+  return ma;
+}
+
+/** Gom ý tưởng từ ô tên/mô tả và ô dán nhiều dòng thành [[ten, mo_ta], …]. */
+function docYTuong(ten, moTa, nhieu) {
+  const ds = [];
+  if (ten.trim()) ds.push([ten.trim(), moTa.trim()]);
+  for (const dong of String(nhieu).split(/\r?\n/)) {
+    const l = dong.replace(/^\s*([-*•+]|\d+[.)]|\[[ xX]?\])\s+/, '').trim();
+    if (!l) continue;
+    const i = l.search(/\s[—–-]\s|:\s/);
+    if (i > 0) ds.push([l.slice(0, i).trim(), l.slice(i).replace(/^\s*[—–:-]\s*/, '').trim()]);
+    else ds.push([l, '']);
+  }
+  return ds;
+}
+
+async function themYTuong(ds) {
+  const tenDaCo = new Set(st.dm.rows.map((r) => chuanTen(r.ten_du_an)));
+  const maDaCo = new Set(st.dm.rows.map((r) => r.ma_du_an));
+  const moi = [];
+  let trung = 0;
+  for (const [ten, moTa] of ds) {
+    if (tenDaCo.has(chuanTen(ten))) { trung++; continue; }
+    tenDaCo.add(chuanTen(ten));
+    moi.push({ ma_du_an: taoMa(ten, maDaCo), ten_du_an: ten, trang_thai: Y_TUONG, gio_moi_tuan: '', ket_qua_ky_vong: '', ngay_cap_nhat: homNay(), mo_ta: moTa });
+  }
+  if (!moi.length) return { them: 0, trung };
+  st.dm.rows.push(...moi);
+  try {
+    await luuDanhMuc(`app: thêm ${moi.length} ý tưởng`);
+  } catch (err) {
+    st.dm.rows.splice(st.dm.rows.length - moi.length, moi.length);
+    throw err;
+  }
+  return { them: moi.length, trung };
+}
+
 // ---------- màn hình: tổng quan ----------
 function theDuAn(r, idx) {
   const n = soNgayTu(r.ngay_cap_nhat);
@@ -125,7 +174,9 @@ function theDuAn(r, idx) {
     return `<li class="card"><label class="card-in">${dau}
       <span class="row"><input type="number" inputmode="decimal" min="0" step="0.5" name="gio:${idx}" value="${e(r.gio_moi_tuan)}" placeholder="?" aria-label="Giờ/tuần cho ${e(r.ten_du_an)}"><span class="unit">giờ/tuần</span></span></label></li>`;
   }
-  const noi = `${dau}<div class="meta"><span class="${g === null || Number.isNaN(g) ? 'warn-text' : ''}">${gio}</span> · <span class="${cu ? 'warn-text' : ''}">${ngay}</span></div>${r.ket_qua_ky_vong ? `<div class="kq">${e(r.ket_qua_ky_vong)}</div>` : ''}`;
+  const noi = r.trang_thai === Y_TUONG
+    ? `${dau}<div class="meta">chưa qua cổng chặn${r.ngay_cap_nhat ? ` · thêm ${e(r.ngay_cap_nhat)}` : ''}</div>${r.mo_ta ? `<div class="kq">${e(r.mo_ta)}</div>` : ''}`
+    : `${dau}<div class="meta"><span class="${g === null || Number.isNaN(g) ? 'warn-text' : ''}">${gio}</span> · <span class="${cu ? 'warn-text' : ''}">${ngay}</span></div>${r.ket_qua_ky_vong ? `<div class="kq">${e(r.ket_qua_ky_vong)}</div>` : ''}`;
   return `<li class="card">${r.ma_du_an ? `<a class="card-in" href="${linkDuAn(r.ma_du_an)}">${noi}</a>` : `<div class="card-in">${noi}<div class="muted small">Chưa có mã dự án – sửa trong CSV.</div></div>`}</li>`;
 }
 
@@ -139,6 +190,7 @@ function viewTongQuan() {
   const canRa = mo.filter((r) => { const n = soNgayTu(r.ngay_cap_nhat); return n === null || n > NGAY_RA_SOAT; });
   const cs = st.cs.value;
   const nhom = ['tất cả', ...TRANG_THAI];
+  const moFormYTuong = ui.loc === Y_TUONG && !ui.khaiGio;
   const dem = Object.fromEntries(nhom.map((t) => [t, t === 'tất cả' ? rows.length : rows.filter((r) => r.trang_thai === t).length]));
   const ds = rows.map((r, i) => [r, i]).filter(([r]) => ui.loc === 'tất cả' || r.trang_thai === ui.loc);
 
@@ -158,6 +210,17 @@ function viewTongQuan() {
     <button type="button" class="btn small ${ui.khaiGio ? '' : 'ghost'}" id="b-khai">${ui.khaiGio ? 'Hủy khai giờ' : 'Khai giờ hàng loạt'}</button>
   </div>
   ${ui.khaiGio ? '<p class="muted">Nhập số giờ/tuần bạn <strong>thực sự</strong> dành cho từng dự án (bỏ trống nếu chưa biết), rồi bấm Lưu một lần.</p>' : ''}
+  ${moFormYTuong ? `
+  <form id="f-yt" class="panel">
+    <h2>Thêm ý tưởng</h2>
+    <label>Tên ý tưởng<input name="ten" autocomplete="off" placeholder="vd: Dịch vụ dựng video sản phẩm bằng AI"></label>
+    <label>Mô tả ngắn – vấn đề, khách hàng (không bắt buộc)<textarea name="mo_ta" rows="2"></textarea></label>
+    <details class="help"><summary>Thêm nhiều ý tưởng một lúc (dán từ Notion, ghi chú…)</summary>
+      <label>Mỗi dòng một ý tưởng. Muốn kèm mô tả: <code>Tên — mô tả</code><textarea name="nhieu" rows="6"></textarea></label>
+    </details>
+    <div class="actions"><button class="btn">Thêm vào danh mục</button></div>
+    <p class="muted small">Ý tưởng không tính vào giờ/tuần. Muốn biến thành dự án: chạy <code>/y-tuong &lt;tên&gt;</code> trong Claude Code để qua cổng GO / HOLD / KILL.</p>
+  </form>` : ''}
   <form id="f-ds">
     <ul class="list">${ds.map(([r, i]) => theDuAn(r, i)).join('') || '<li class="empty">Không có dự án ở nhóm này.</li>'}</ul>
     ${ui.khaiGio ? '<div class="sticky-save"><button class="btn">Lưu giờ</button></div>' : ''}
@@ -173,6 +236,17 @@ function viewTongQuan() {
       if (v === st.cs.value) { toast('Không có gì thay đổi'); return; }
       await luuCongSuat(v);
       toast(`Đã lưu công suất ${fmt(v)} giờ/tuần`);
+      viewTongQuan();
+    });
+  };
+  const fy = $app.querySelector('#f-yt');
+  if (fy) fy.onsubmit = (ev) => {
+    ev.preventDefault();
+    thucHien(ev.submitter, async () => {
+      const ds = docYTuong(fy.ten.value, fy.mo_ta.value, fy.nhieu.value);
+      if (!ds.length) throw new Error('Chưa nhập ý tưởng nào.');
+      const kq = await themYTuong(ds);
+      toast(`Đã thêm ${kq.them} ý tưởng${kq.trung ? ` · bỏ qua ${kq.trung} trùng tên` : ''}`);
       viewTongQuan();
     });
   };
@@ -240,6 +314,8 @@ async function viewDuAn(ma, phien) {
     <label>Trạng thái<select name="trang_thai">${TRANG_THAI.map((t) => `<option${t === r.trang_thai ? ' selected' : ''}>${e(t)}</option>`).join('')}${ttLa}</select></label>
     <label>Giờ/tuần bạn dành cho dự án<input name="gio_moi_tuan" type="number" inputmode="decimal" min="0" step="0.5" value="${e(r.gio_moi_tuan)}" placeholder="chưa khai"></label>
     <label>Kết quả kỳ vọng trong 90 ngày (đo bằng số)<textarea name="ket_qua_ky_vong" rows="2" placeholder="vd: 10 khách trả tiền, 20 triệu/tháng">${e(r.ket_qua_ky_vong)}</textarea></label>
+    <label>Mô tả<textarea name="mo_ta" rows="2" placeholder="vấn đề, khách hàng, ghi chú">${e(r.mo_ta)}</textarea></label>
+    ${r.trang_thai === Y_TUONG ? `<p class="alert small">Đây là ý tưởng, chưa qua cổng chặn. Lập kế hoạch: chạy <code>/y-tuong ${e(r.ten_du_an)}</code> trong Claude Code.</p>` : ''}
     <label>Ngày cập nhật<span class="row"><input name="ngay_cap_nhat" type="date" value="${e(r.ngay_cap_nhat)}"><button type="button" class="btn ghost small" id="b-hom-nay">Hôm nay</button></span></label>
     <div class="actions"><button class="btn">Lưu</button><a class="btn ghost" href="${linkDuAn(ma)}/nhat-ky">Ghi nhật ký tuần</a></div>
   </form>
@@ -254,6 +330,7 @@ async function viewDuAn(ma, phien) {
         trang_thai: f.trang_thai.value,
         gio_moi_tuan: f.gio_moi_tuan.value.trim().replace(',', '.'),
         ket_qua_ky_vong: f.ket_qua_ky_vong.value.trim(),
+        mo_ta: f.mo_ta.value.trim(),
         ngay_cap_nhat: f.ngay_cap_nhat.value,
       };
       if (moi.gio_moi_tuan !== '' && !(Number(moi.gio_moi_tuan) >= 0)) throw new Error('Giờ/tuần phải là số ≥ 0.');
